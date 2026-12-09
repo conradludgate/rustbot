@@ -8,8 +8,8 @@ use crate::types::Context;
 
 use super::{
 	api::{
-		ClippyRequest, CrateType, MacroExpansionRequest, MiriRequest, PlayResult,
-		apply_online_rustfmt,
+		AliasingModel, ClippyRequest, CommandFlags, CrateType, MacroExpansionRequest, MiriRequest,
+		PlayResult, apply_online_rustfmt,
 	},
 	util::{
 		GenericHelp, ResultHandling, extract_relevant_lines, generic_help, maybe_wrapped,
@@ -37,7 +37,7 @@ use super::{
 )]
 pub async fn miri(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
@@ -48,7 +48,14 @@ pub async fn miri(
 		ResultHandling::Discard,
 		ctx.prefix().contains("Sweat"),
 	);
-	let (flags, flag_parse_errors) = parse_flags(flags);
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	let mut aliasing_model = AliasingModel::default();
+
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+		("aliasingModel", aliasing_model),
+	] }
 
 	let mut result: PlayResult = ctx
 		.data()
@@ -57,7 +64,7 @@ pub async fn miri(
 		.json(&MiriRequest {
 			code,
 			edition: flags.edition,
-			aliasing_model: flags.aliasing_model,
+			aliasing_model,
 		})
 		.with_extension(crate::telemetry::ExternalOperation::new(
 			"rust-playground.miri",
@@ -114,7 +121,7 @@ pub fn miri_help() -> String {
 )]
 pub async fn expand(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
@@ -123,7 +130,12 @@ pub async fn expand(
 
 	let code = maybe_wrapped(&code.code, ResultHandling::None, false);
 	let was_fn_main_wrapped = matches!(code, Cow::Owned(_));
-	let (flags, flag_parse_errors) = parse_flags(flags);
+
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+	] }
 
 	let mut result: PlayResult = ctx
 		.data()
@@ -207,7 +219,7 @@ pub fn expand_help() -> String {
 )]
 pub async fn clippy(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
@@ -224,7 +236,12 @@ pub async fn clippy(
 			ctx.prefix().contains("Sweat"),
 		)
 	);
-	let (flags, flag_parse_errors) = parse_flags(flags);
+
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+	]}
 
 	let mut result: PlayResult = ctx
 		.data()
@@ -292,7 +309,7 @@ pub fn clippy_help() -> String {
 )]
 pub async fn fmt(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
@@ -301,7 +318,12 @@ pub async fn fmt(
 
 	let code = &maybe_wrapped(&code.code, ResultHandling::None, false);
 	let was_fn_main_wrapped = matches!(code, Cow::Owned(_));
-	let (flags, flag_parse_errors) = parse_flags(flags);
+
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+	]}
 
 	let mut result = apply_online_rustfmt(ctx, code, flags.edition).await?;
 

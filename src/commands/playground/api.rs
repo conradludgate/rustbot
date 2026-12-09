@@ -13,9 +13,6 @@ pub struct CommandFlags {
 	pub channel: Channel,
 	pub mode: Mode,
 	pub edition: Edition,
-	pub warn: bool,
-	pub run: bool,
-	pub aliasing_model: AliasingModel,
 }
 
 #[derive(Debug, Serialize)]

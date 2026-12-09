@@ -6,7 +6,7 @@ use tracing::Instrument as _;
 use crate::types::Context;
 
 use super::{
-	api::{CrateType, Mode, PlayResult, PlaygroundRequest},
+	api::{CommandFlags, CrateType, Mode, PlayResult, PlaygroundRequest},
 	util::{
 		GenericHelp, format_play_eval_stderr, generic_help, hoise_crate_attributes, parse_flags,
 		send_reply, stub_message,
@@ -80,7 +80,7 @@ fn bench(functions: &[(&str, fn())]) {
 )]
 pub async fn microbench(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
@@ -122,7 +122,15 @@ pub async fn microbench(
 	// final assembled code
 	let code = hoise_crate_attributes(user_code, after_crate_attrs, &after_code);
 
-	let (flags, mut flag_parse_errors) = parse_flags(flags);
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	let mut warn = false;
+
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+		("warn", warn),
+	] }
+
 	let mut result: PlayResult = ctx
 		.data()
 		.http
@@ -144,7 +152,7 @@ pub async fn microbench(
 		.json()
 		.await?;
 
-	result.stderr = format_play_eval_stderr(&result.stderr, flags.warn);
+	result.stderr = format_play_eval_stderr(&result.stderr, warn);
 
 	if black_box_hint {
 		flag_parse_errors +=

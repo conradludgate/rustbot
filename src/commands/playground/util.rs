@@ -24,19 +24,19 @@ use super::api;
 // So that's how (hopefully) all semantically-multiline strings in this code work
 
 /// Convenience macro for calling `pop_flag` several times, followed by calling `report_remaining_flags`.
-macro_rules! parse_flags_m {
+macro_rules! parse_flags {
 	($args:expr, $errors:expr, [
 		$(($name:expr, $dest:expr)),* $(,)?
-	]) => {
+	]) => {{
 		let mut __args__ = $args;
 		let __error__ = &mut $errors;
 		$(
 			crate::commands::playground::util::pop_flag(&mut __args__, $name, &mut $dest, __error__);
 		)*
 		crate::commands::playground::util::report_remaining_flags(__args__, __error__);
-	};
+	}};
 }
-pub(crate) use parse_flags_m;
+pub(crate) use parse_flags;
 
 /// Attempt to parse a flag. If the flag is missing or malformed, the value at `dest` is untouched;
 /// in the latter case, the error is written to `err_dest` with a trailing newline.
@@ -62,48 +62,6 @@ pub fn report_remaining_flags(args: poise::KeyValueArgs, err_dest: &mut String) 
 		writeln!(err_dest, "unknown flag `{remaining_flag}`")
 			.expect("Writing to a String should never fail");
 	}
-}
-
-/// Returns the parsed flags and a String of parse errors. The parse error string will have a
-/// trailing newline (except if empty)
-pub fn parse_flags(mut args: poise::KeyValueArgs) -> (api::CommandFlags, String) {
-	let mut errors = String::new();
-
-	let mut flags = api::CommandFlags {
-		channel: api::Channel::Nightly,
-		mode: api::Mode::Debug,
-		edition: api::Edition::E2024,
-		warn: false,
-		run: false,
-		aliasing_model: api::AliasingModel::Stacked,
-	};
-
-	macro_rules! pop_flag {
-		($flag_name:literal, $flag_field:expr) => {
-			if let Some(flag) = args.0.remove($flag_name) {
-				match flag.parse() {
-					Ok(x) => $flag_field = x,
-					Err(e) => {
-						writeln!(errors, "{e}").expect("Writing to a String should never fail")
-					}
-				}
-			}
-		};
-	}
-
-	pop_flag!("channel", flags.channel);
-	pop_flag!("mode", flags.mode);
-	pop_flag!("edition", flags.edition);
-	pop_flag!("warn", flags.warn);
-	pop_flag!("run", flags.run);
-	pop_flag!("aliasingModel", flags.aliasing_model);
-
-	for (remaining_flag, _) in args.0 {
-		writeln!(errors, "unknown flag `{remaining_flag}`")
-			.expect("Writing to a String should never fail");
-	}
-
-	(flags, errors)
 }
 
 #[allow(clippy::struct_excessive_bools)]

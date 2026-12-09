@@ -4,7 +4,7 @@ use tracing::Instrument as _;
 use crate::types::Context;
 
 use super::{
-	api::{Channel, CrateType, Edition, Mode, PlayResult, PlaygroundRequest},
+	api::{Channel, CommandFlags, CrateType, Edition, Mode, PlayResult, PlaygroundRequest},
 	util::{
 		GenericHelp, ResultHandling, format_play_eval_stderr, generic_help, maybe_wrapped,
 		parse_flags, send_reply, stub_message,
@@ -31,7 +31,7 @@ use super::{
 )]
 pub async fn procmacro(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	macro_code: poise::CodeBlock,
 	usage_code: poise::CodeBlock,
 ) -> Result<(), Error> {
@@ -42,7 +42,15 @@ pub async fn procmacro(
 	let macro_code = macro_code.code;
 	let usage_code = maybe_wrapped(&usage_code.code, ResultHandling::None, false);
 
-	let (flags, flag_parse_errors) = parse_flags(flags);
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	let mut warn = false;
+	let mut run = false;
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+		("warn", warn),
+		("run", run),
+	]}
 
 	let mut generated_code = format!(
 		stringify!(
@@ -82,7 +90,7 @@ fn main() -> std::io::Result<()> {
         .open("Cargo.toml")?
         .write_all(b"[lib]\nproc-macro = true")?;
     cmd_run("cargo"#;
-	generated_code += if flags.run { " r" } else { " c" };
+	generated_code += if run { " r" } else { " c" };
 	generated_code += r#" -q --bin procmacro");
     Ok(())
 }"#;
@@ -110,10 +118,7 @@ fn main() -> std::io::Result<()> {
 		.await?;
 
 	// funky
-	result.stderr = format_play_eval_stderr(
-		&format_play_eval_stderr(&result.stderr, flags.warn),
-		flags.warn,
-	);
+	result.stderr = format_play_eval_stderr(&format_play_eval_stderr(&result.stderr, warn), warn);
 
 	send_reply(ctx, result, &generated_code, &flags, &flag_parse_errors).await
 }

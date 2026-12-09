@@ -7,7 +7,7 @@ use super::{
 	api::{CommandFlags, CrateType, PlayResult, PlaygroundRequest},
 	util::{
 		GenericHelp, ResultHandling, format_play_eval_stderr, generic_help, maybe_wrapped,
-		parse_flags_m, send_reply, stub_message,
+		parse_flags, send_reply, stub_message,
 	},
 };
 
@@ -15,6 +15,7 @@ use super::{
 async fn play_or_eval(
 	ctx: Context<'_>,
 	flags: CommandFlags,
+	warn: bool,
 	code: &str,
 	errors: &str,
 ) -> Result<(), Error> {
@@ -43,7 +44,7 @@ async fn play_or_eval(
 		.json()
 		.await?;
 
-	result.stderr = format_play_eval_stderr(&result.stderr, flags.warn);
+	result.stderr = format_play_eval_stderr(&result.stderr, warn);
 
 	send_reply(ctx, result, &code, &flags, &errors).await
 }
@@ -73,17 +74,18 @@ pub async fn play(
 ) -> Result<(), Error> {
 	let mut flags = CommandFlags::default();
 	let mut errors = String::new();
+	let mut warn = false;
 
-	parse_flags_m! { args, errors, [
+	parse_flags! { args, errors, [
 		("mode", flags.mode),
 		("channel", flags.channel),
 		("edition", flags.edition),
-		("warn", flags.warn),
+		("warn", warn),
 	] };
 
 	let code = maybe_wrapped(&code.code, ResultHandling::None, false);
 
-	play_or_eval(ctx, flags, &code, &errors).await
+	play_or_eval(ctx, flags, warn, &code, &errors).await
 }
 
 #[must_use]
@@ -122,13 +124,10 @@ pub async fn playwarn(
 	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
-	let mut flags = CommandFlags {
-		warn: true,
-		..Default::default()
-	};
+	let mut flags = CommandFlags::default();
 	let mut errors = String::new();
 
-	parse_flags_m! { args, errors, [
+	parse_flags! { args, errors, [
 		("mode", flags.mode),
 		("channel", flags.channel),
 		("edition", flags.edition),
@@ -136,7 +135,7 @@ pub async fn playwarn(
 
 	let code = maybe_wrapped(&code.code, ResultHandling::None, false);
 
-	play_or_eval(ctx, flags, &code, &errors).await
+	play_or_eval(ctx, flags, true, &code, &errors).await
 }
 
 #[must_use]
@@ -177,17 +176,18 @@ pub async fn eval(
 ) -> Result<(), Error> {
 	let mut flags = CommandFlags::default();
 	let mut errors = String::new();
+	let mut warn = false;
 
-	parse_flags_m! { args, errors, [
+	parse_flags! { args, errors, [
 		("mode", flags.mode),
 		("channel", flags.channel),
 		("edition", flags.edition),
-		("warn", flags.warn),
+		("warn", warn),
 	] };
 
 	let code = maybe_wrapped(&code.code, ResultHandling::Print, false);
 
-	play_or_eval(ctx, flags, &code, &errors).await
+	play_or_eval(ctx, flags, warn, &code, &errors).await
 }
 
 #[must_use]
