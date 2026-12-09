@@ -227,6 +227,12 @@ pub fn hoise_crate_attributes(code: &str, after_crate_attrs: &str, after_code: &
 pub fn wrap(code: &str, result_handling: ResultHandling, unsf: bool) -> String {
 	let (attrs, rest) = split_attributes_from_code(code);
 
+	let attrs = if attrs.ends_with('\n') {
+		format_args!("{attrs}")
+	} else {
+		format_args!("{attrs}\n")
+	};
+
 	let block = if unsf {
 		format_args!("unsafe {{\n{rest}\n}}")
 	} else {
@@ -245,7 +251,7 @@ pub fn wrap(code: &str, result_handling: ResultHandling, unsf: bool) -> String {
 
 	format!(
 		"\
-		{attrs}\n\
+		{attrs}\
 		fn main() {body}"
 	)
 }
@@ -267,15 +273,19 @@ pub fn maybe_wrap(code: &str, result_handling: ResultHandling, unsf: bool) -> Co
 		// I think it better to deliberately let the compiler error for this case
 	}
 
-	if let Ok(file) = parse_str::<File>(code)
-		&& file.items.iter().any(item_is_main)
-	{
-		return Cow::Borrowed(code);
+	let should_wrap = match parse_str::<File>(code) {
+		Err(_failed_to_parse) if code.contains("fn main()") => false,
+		Err(_failed_with_no_main) => true,
+
+		Ok(file) if file.items.iter().any(item_is_main) => false,
+		Ok(_file_with_no_main) => false,
+	};
+
+	if should_wrap {
+		Cow::Owned(wrap(code, result_handling, unsf))
+	} else {
+		Cow::Borrowed(code)
 	}
-
-	// Otherwise, hoist attributes and format accordingly
-
-	Cow::Owned(wrap(code, result_handling, unsf))
 }
 
 /// Send a Discord reply with the formatted contents of a Playground result
