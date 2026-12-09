@@ -60,7 +60,7 @@ pub async fn miri(
 	] }
 
 	let code = &if should_wrap {
-		Cow::Owned(wrap(&code.code, ResultHandling::Discard, unsf))
+		Cow::Owned(wrap(&code.code, format, unsf))
 	} else {
 		Cow::Borrowed(&code.code)
 	};

@@ -91,7 +91,7 @@ pub async fn play(
 	] };
 
 	let code = if should_wrap {
-		Cow::Owned(wrap(&code.code, ResultHandling::None, unsf))
+		Cow::Owned(wrap(&code.code, format, unsf))
 	} else {
 		Cow::Borrowed(&code.code)
 	};
