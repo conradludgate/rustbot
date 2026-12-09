@@ -1,5 +1,7 @@
 use core::fmt::Write as _;
 use std::borrow::Cow;
+use std::fmt::Display;
+use std::str::FromStr;
 use tracing::Instrument as _;
 
 use poise::serenity_prelude as serenity;
@@ -20,6 +22,47 @@ use super::api;
 // mathematically sensible. It also means you can also naturally concat multiple multiline
 // strings, and `is_empty` will still work.
 // So that's how (hopefully) all semantically-multiline strings in this code work
+
+/// Convenience macro for calling `pop_flag` several times, followed by calling `report_remaining_flags`.
+macro_rules! parse_flags_m {
+	($args:expr, $errors:expr, [
+		$(($name:expr, $dest:expr)),* $(,)?
+	]) => {
+		let mut __args__ = $args;
+		let __error__ = &mut $errors;
+		$(
+			crate::commands::playground::util::pop_flag(&mut __args__, $name, &mut $dest, __error__);
+		)*
+		crate::commands::playground::util::report_remaining_flags(__args__, __error__);
+	};
+}
+pub(crate) use parse_flags_m;
+
+/// Attempt to parse a flag. If the flag is missing or malformed, the value at `dest` is untouched;
+/// in the latter case, the error is written to `err_dest` with a trailing newline.
+pub fn pop_flag<T>(
+	args: &mut poise::KeyValueArgs,
+	flag_name: &str,
+	dest: &mut T,
+	err_dest: &mut String,
+) where
+	T: FromStr<Err: Display>,
+{
+	if let Some(flag) = args.0.remove(flag_name) {
+		match flag.parse() {
+			Ok(x) => *dest = x,
+			Err(e) => writeln!(err_dest, "{e}").expect("Writing to a String should never fail"),
+		}
+	}
+}
+
+/// Consumes the remainder of args, writing an "unknown flag" message for each flag.
+pub fn report_remaining_flags(args: poise::KeyValueArgs, err_dest: &mut String) {
+	for (remaining_flag, _) in args.0 {
+		writeln!(err_dest, "unknown flag `{remaining_flag}`")
+			.expect("Writing to a String should never fail");
+	}
+}
 
 /// Returns the parsed flags and a String of parse errors. The parse error string will have a
 /// trailing newline (except if empty)

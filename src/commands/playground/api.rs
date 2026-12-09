@@ -8,6 +8,7 @@ use tracing::info;
 
 use crate::types::Context;
 
+#[derive(Default)]
 pub struct CommandFlags {
 	pub channel: Channel,
 	pub mode: Mode,
@@ -73,12 +74,13 @@ pub enum CompileTarget {
 #[allow(unused)]
 pub type CompileResponse = FormatResponse;
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Default, Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[allow(unused)]
 pub enum Channel {
 	Stable,
 	Beta,
+	#[default]
 	Nightly,
 }
 
@@ -95,7 +97,7 @@ impl FromStr for Channel {
 	}
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Default, Debug, Clone, Copy, Serialize)]
 pub enum Edition {
 	#[serde(rename = "2015")]
 	E2015,
@@ -104,6 +106,7 @@ pub enum Edition {
 	#[serde(rename = "2021")]
 	E2021,
 	#[serde(rename = "2024")]
+	#[default]
 	E2024,
 }
 
@@ -130,9 +133,10 @@ pub enum CrateType {
 	Library,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Default, Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
+	#[default]
 	Debug,
 	Release,
 }
@@ -149,9 +153,10 @@ impl FromStr for Mode {
 	}
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Default, Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AliasingModel {
+	#[default]
 	Stacked,
 	Tree,
 }

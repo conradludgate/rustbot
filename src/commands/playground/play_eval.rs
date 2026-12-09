@@ -4,39 +4,23 @@ use tracing::Instrument as _;
 use crate::types::Context;
 
 use super::{
-	api::{CrateType, PlayResult, PlaygroundRequest},
+	api::{CommandFlags, CrateType, PlayResult, PlaygroundRequest},
 	util::{
 		GenericHelp, ResultHandling, format_play_eval_stderr, generic_help, maybe_wrapped,
-		parse_flags, send_reply, stub_message,
+		parse_flags_m, send_reply, stub_message,
 	},
 };
 
 // play and eval work similarly, so this function abstracts over the two
 async fn play_or_eval(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
-	force_warnings: bool, // If true, force enable warnings regardless of flags
-	code: poise::CodeBlock,
-	result_handling: ResultHandling,
+	flags: CommandFlags,
+	code: &str,
+	errors: &str,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
-
-	let result_handling = match result_handling {
-		ResultHandling::Print if ctx.prefix().contains("OwO") || ctx.prefix().contains("Cat") => {
-			ResultHandling::Pretty
-		}
-		handling => handling,
-	};
-	let unsf = ctx.prefix().contains("Sweat");
-
-	let code = maybe_wrapped(&code.code, result_handling, unsf);
-	let (mut flags, flag_parse_errors) = parse_flags(flags);
-
-	if force_warnings {
-		flags.warn = true;
-	}
 
 	let mut result: PlayResult = ctx
 		.data()
@@ -61,7 +45,7 @@ async fn play_or_eval(
 
 	result.stderr = format_play_eval_stderr(&result.stderr, flags.warn);
 
-	send_reply(ctx, result, &code, &flags, &flag_parse_errors).await
+	send_reply(ctx, result, &code, &flags, &errors).await
 }
 
 /// Compile and run Rust code in a playground
@@ -84,10 +68,22 @@ async fn play_or_eval(
 )]
 pub async fn play(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
-	play_or_eval(ctx, flags, false, code, ResultHandling::None).await
+	let mut flags = CommandFlags::default();
+	let mut errors = String::new();
+
+	parse_flags_m! { args, errors, [
+		("mode", flags.mode),
+		("channel", flags.channel),
+		("edition", flags.edition),
+		("warn", flags.warn),
+	] };
+
+	let code = maybe_wrapped(&code.code, ResultHandling::None, false);
+
+	play_or_eval(ctx, flags, &code, &errors).await
 }
 
 #[must_use]
@@ -123,10 +119,24 @@ category = "Playground"
 )]
 pub async fn playwarn(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
-	play_or_eval(ctx, flags, true, code, ResultHandling::None).await
+	let mut flags = CommandFlags {
+		warn: true,
+		..Default::default()
+	};
+	let mut errors = String::new();
+
+	parse_flags_m! { args, errors, [
+		("mode", flags.mode),
+		("channel", flags.channel),
+		("edition", flags.edition),
+	] };
+
+	let code = maybe_wrapped(&code.code, ResultHandling::None, false);
+
+	play_or_eval(ctx, flags, &code, &errors).await
 }
 
 #[must_use]
@@ -162,10 +172,22 @@ pub fn playwarn_help() -> String {
 )]
 pub async fn eval(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
-	play_or_eval(ctx, flags, false, code, ResultHandling::Print).await
+	let mut flags = CommandFlags::default();
+	let mut errors = String::new();
+
+	parse_flags_m! { args, errors, [
+		("mode", flags.mode),
+		("channel", flags.channel),
+		("edition", flags.edition),
+		("warn", flags.warn),
+	] };
+
+	let code = maybe_wrapped(&code.code, ResultHandling::Print, false);
+
+	play_or_eval(ctx, flags, &code, &errors).await
 }
 
 #[must_use]
