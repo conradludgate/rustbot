@@ -64,7 +64,6 @@ pub fn report_remaining_flags(args: poise::KeyValueArgs, err_dest: &mut String) 
 	}
 }
 
-#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy)]
 pub struct GenericHelp<'a> {
 	pub command: &'a str,
