@@ -1,13 +1,17 @@
+use std::borrow::Cow;
+
 use anyhow::Error;
 use tracing::Instrument as _;
 
 use crate::types::Context;
 
 use super::{
-	api::{Channel, CommandFlags, CrateType, Edition, Mode, PlayResult, PlaygroundRequest},
+	api::{
+		Channel, CommandFlags, CrateType, Edition, Mode, PlayResult, PlaygroundRequest,
+		ResultHandling,
+	},
 	util::{
-		self, GenericHelp, ResultHandling, format_play_eval_stderr, maybe_wrapped, parse_flags,
-		send_reply, stub_message,
+		GenericHelp, flags, format_play_eval_stderr, parse_flags, send_reply, stub_message, wrap,
 	},
 };
 
@@ -39,18 +43,29 @@ pub async fn procmacro(
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
 
-	let macro_code = macro_code.code;
-	let usage_code = maybe_wrapped(&usage_code.code, ResultHandling::None, false);
-
 	let mut flags = CommandFlags::default();
 	let mut flag_parse_errors = String::new();
 	let mut warn = false;
 	let mut run = false;
+	let mut should_wrap = true;
+	let mut format = ResultHandling::None;
+	let mut unsf = false;
+
 	parse_flags! { args, flag_parse_errors, [
 		("edition", flags.edition),
 		("warn", warn),
 		("run", run),
+		("wrap", should_wrap),
+		("format", format),
+		("unsf", unsf),
 	]}
+
+	let macro_code = macro_code.code;
+	let usage_code = if should_wrap {
+		Cow::Owned(wrap(&usage_code.code, format, unsf))
+	} else {
+		Cow::Borrowed(&usage_code.code)
+	};
 
 	let mut generated_code = format!(
 		stringify!(
@@ -140,7 +155,14 @@ pub fn foo(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
 ``\u{200B}` ``\u{200B}`
 procmacro::foo!();
 ",
-		flags: &[util::EDITION, util::WARN, util::RUN],
+		flags: &[
+			flags::EDITION,
+			flags::WARN,
+			flags::RUN,
+			flags::WRAP,
+			flags::FORMAT,
+			flags::UNSAFE,
+		],
 	}
 	.into()
 }

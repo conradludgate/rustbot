@@ -10,7 +10,7 @@ use serenity::ComponentInteraction;
 use crate::Error;
 use crate::types::Context;
 
-use super::api;
+use super::api::{self, ResultHandling};
 
 // Small thing about multiline strings: while hacking on this file I was unsure how to handle
 // trailing newlines in multiline strings:
@@ -100,19 +100,20 @@ impl<'a> Into<String> for GenericHelp<'a> {
 	}
 }
 
-pub const EDITION_VALUES: &str = "2015, 2018, 2021, 2024 (default: 2024)";
-pub const CHANNEL_VALUES: &str = "stable, beta, nightly (default: nightly)";
-pub const MODE_VALUES: &str = "debug, release (default: debug)";
-pub const WARN_VALUES: &str = "true, false (default: false)";
-pub const ALIASING_MODEL_VALUES: &str = "stacked, tree (default: stacked)";
-pub const RUN_VALUES: &str = "true, false (default: false)";
-
-pub const EDITION: (&str, &str) = ("edition", EDITION_VALUES);
-pub const CHANNEL: (&str, &str) = ("channel", CHANNEL_VALUES);
-pub const MODE: (&str, &str) = ("mode", MODE_VALUES);
-pub const WARN: (&str, &str) = ("warn", WARN_VALUES);
-pub const ALIASING_MODEL: (&str, &str) = ("aliasing_model", ALIASING_MODEL_VALUES);
-pub const RUN: (&str, &str) = ("run", RUN_VALUES);
+pub mod flags {
+	pub const EDITION: (&str, &str) = ("edition", "2015, 2018, 2021, 2024 (default: 2024)");
+	pub const CHANNEL: (&str, &str) = ("channel", "stable, beta, nightly (default: nightly)");
+	pub const MODE: (&str, &str) = ("mode", "debug, release (default: debug)");
+	pub const WARN: (&str, &str) = ("warn", "true, false (default: false)");
+	pub const ALIASING_MODEL: (&str, &str) = ("aliasing_model", "stacked, tree (default: stacked)");
+	pub const RUN: (&str, &str) = ("run", "true, false (default: false)");
+	pub const WRAP: (&str, &str) = ("wrap", "true, false (default: true)");
+	pub const UNSAFE: (&str, &str) = ("unsafe", "true, false (default: false)");
+	pub const FORMAT: (&str, &str) = (
+		"format",
+		"none, discard, display, debug, pretty (default: none)",
+	);
+}
 
 /// Strip the input according to a list of start tokens and end tokens. Everything after the start
 /// token up to the end token is stripped. Remaining trailing or loading empty lines are removed as
@@ -160,18 +161,6 @@ pub fn extract_relevant_lines<'a>(
 	}
 
 	stderr
-}
-
-#[derive(Clone, Copy)]
-pub enum ResultHandling {
-	/// Don't consume results at all, making rustc throw an error when the result isn't ()
-	None,
-	/// Consume using `let _ = { ... };`
-	Discard,
-	/// Print the result with `println!("{:?}")`
-	Print,
-	/// Print the result with `println!("{:#?}")`
-	Pretty,
 }
 
 pub fn split_attributes_from_code(code: &str) -> (&str, &str) {
@@ -235,10 +224,36 @@ pub fn hoise_crate_attributes(code: &str, after_crate_attrs: &str, after_code: &
 	output
 }
 
+pub fn wrap(code: &str, result_handling: ResultHandling, unsf: bool) -> String {
+	let (attrs, rest) = split_attributes_from_code(code);
+
+	let block = if unsf {
+		format_args!("unsafe {{\n{rest}\n}}")
+	} else {
+		format_args!("{{\n{rest}\n}}")
+	};
+
+	#[rustfmt::skip]
+	let body = match result_handling {
+		ResultHandling::None if unsf =>  format_args!("{{ {block} }}"), // `fn main() { unsafe {\n...\n} }`
+		ResultHandling::None =>          block,                         // `fn main() {\n...\n}`
+		ResultHandling::Discard =>       format_args!("{{ let _ = {block}; }}"),
+		ResultHandling::Display =>       format_args!("{{ println!(\"{{}}\", {block}); }}"),
+		ResultHandling::Debug =>         format_args!("{{ println!(\"{{:?}}\", {block}); }}"),
+		ResultHandling::Pretty =>        format_args!("{{ println!(\"{{:#?}}\", {block}); }}"),
+	};
+
+	format!(
+		"\
+		{attrs}\n\
+		fn main() {body}"
+	)
+}
+
 /// Utility used by the commands to wrap the given code in a `fn main` if not already wrapped.
 /// To check, whether a wrap was done, check if the return type is `Cow::Borrowed` vs `Cow::Owned`
 /// If a wrap was done, also hoists crate attributes to the top so they keep working
-pub fn maybe_wrapped(code: &str, result_handling: ResultHandling, unsf: bool) -> Cow<'_, str> {
+pub fn maybe_wrap(code: &str, result_handling: ResultHandling, unsf: bool) -> Cow<'_, str> {
 	use syn::{File, Item, ItemFn, parse_str};
 
 	// If there is a `fn main()`, return the input back unchanged
@@ -260,28 +275,7 @@ pub fn maybe_wrapped(code: &str, result_handling: ResultHandling, unsf: bool) ->
 
 	// Otherwise, hoist attributes and format accordingly
 
-	let (attrs, rest) = split_attributes_from_code(code);
-
-	let block = if unsf {
-		format_args!("unsafe {{\n{rest}\n}}")
-	} else {
-		format_args!("{{\n{rest}\n}}")
-	};
-
-	#[rustfmt::skip]
-	let body = match result_handling {
-		ResultHandling::None if unsf => format_args!("{{ {block} }}"), // `fn main() { unsafe {\n...\n} }`
-		ResultHandling::None =>         block,                         // `fn main() {\n...\n}`
-		ResultHandling::Discard =>      format_args!("{{ let _ = {block}; }}"),
-		ResultHandling::Pretty =>       format_args!("{{ println!(\"{{:#?}}\", {block}); }}"),
-		ResultHandling::Print =>        format_args!("{{ println!(\"{{:?}}\", {block}); }}"),
-	};
-
-	Cow::Owned(format!(
-		"\
-		{attrs}\n\
-		fn main() {body}"
-	))
+	Cow::Owned(wrap(code, result_handling, unsf))
 }
 
 /// Send a Discord reply with the formatted contents of a Playground result

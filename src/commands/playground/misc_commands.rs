@@ -9,11 +9,11 @@ use crate::types::Context;
 use super::{
 	api::{
 		AliasingModel, ClippyRequest, CommandFlags, CrateType, MacroExpansionRequest, MiriRequest,
-		PlayResult, apply_online_rustfmt,
+		PlayResult, ResultHandling, apply_online_rustfmt,
 	},
 	util::{
-		self, GenericHelp, ResultHandling, extract_relevant_lines, maybe_wrapped, parse_flags,
-		send_reply, strip_fn_main_boilerplate_from_formatted, stub_message,
+		GenericHelp, extract_relevant_lines, flags, maybe_wrap, parse_flags, send_reply,
+		strip_fn_main_boilerplate_from_formatted, stub_message, wrap,
 	},
 };
 
@@ -43,19 +43,27 @@ pub async fn miri(
 	ctx.say(stub_message(ctx))
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
-	let code = &maybe_wrapped(
-		&code.code,
-		ResultHandling::Discard,
-		ctx.prefix().contains("Sweat"),
-	);
+
 	let mut flags = CommandFlags::default();
 	let mut flag_parse_errors = String::new();
 	let mut aliasing_model = AliasingModel::default();
+	let mut format = ResultHandling::None;
+	let mut should_wrap = true;
+	let mut unsf = false;
 
 	parse_flags! { args, flag_parse_errors, [
 		("edition", flags.edition),
 		("aliasingModel", aliasing_model),
+		("wrap", should_wrap),
+		("format", format),
+		("unsf", unsf),
 	] }
+
+	let code = &if should_wrap {
+		Cow::Owned(wrap(&code.code, ResultHandling::Discard, unsf))
+	} else {
+		Cow::Borrowed(&code.code)
+	};
 
 	let mut result: PlayResult = ctx
 		.data()
@@ -82,7 +90,7 @@ pub async fn miri(
 	)
 	.to_owned();
 
-	send_reply(ctx, result, code, &flags, &flag_parse_errors).await
+	send_reply(ctx, result, &code, &flags, &flag_parse_errors).await
 }
 
 #[must_use]
@@ -94,7 +102,13 @@ pub fn miri_help() -> String {
 		example_code: "code",
 		// Playgrounds sends miri warnings/errors and output in the same field so we can't filter
 		// warnings out
-		flags: &[util::EDITION, util::ALIASING_MODEL],
+		flags: &[
+			flags::EDITION,
+			flags::ALIASING_MODEL,
+			flags::WRAP,
+			flags::FORMAT,
+			flags::UNSAFE,
+		],
 	}
 	.into()
 }
@@ -126,7 +140,7 @@ pub async fn expand(
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
 
-	let code = maybe_wrapped(&code.code, ResultHandling::None, false);
+	let code = maybe_wrap(&code.code, ResultHandling::None, false);
 	let was_fn_main_wrapped = matches!(code, Cow::Owned(_));
 
 	let mut flags = CommandFlags::default();
@@ -190,7 +204,7 @@ pub fn expand_help() -> String {
 		command: "expand",
 		desc: "Expand macros to their raw desugared form",
 		example_code: "code",
-		flags: &[util::EDITION],
+		flags: &[flags::EDITION],
 	}
 	.into()
 }
@@ -226,7 +240,7 @@ pub async fn clippy(
 		// dead_code: https://github.com/kangalioo/rustbot/issues/44
 		// let_unit_value: silence warning about `let _ = { ... }` wrapper that swallows return val
 		"#![allow(dead_code, clippy::let_unit_value)]\n{}",
-		maybe_wrapped(
+		maybe_wrap(
 			&code.code,
 			ResultHandling::Discard,
 			ctx.prefix().contains("Sweat"),
@@ -278,7 +292,7 @@ pub fn clippy_help() -> String {
 		command: "clippy",
 		desc: "Catch common mistakes and improve the code using the Clippy linter",
 		example_code: "code",
-		flags: &[util::EDITION],
+		flags: &[flags::EDITION],
 	}
 	.into()
 }
@@ -310,7 +324,7 @@ pub async fn fmt(
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
 
-	let code = &maybe_wrapped(&code.code, ResultHandling::None, false);
+	let code = &maybe_wrap(&code.code, ResultHandling::None, false);
 	let was_fn_main_wrapped = matches!(code, Cow::Owned(_));
 
 	let mut flags = CommandFlags::default();
@@ -334,7 +348,7 @@ pub fn fmt_help() -> String {
 		command: "fmt",
 		desc: "Format code using rustfmt",
 		example_code: "code",
-		flags: &[util::EDITION],
+		flags: &[flags::EDITION],
 	}
 	.into()
 }

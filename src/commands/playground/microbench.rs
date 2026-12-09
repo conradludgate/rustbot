@@ -8,7 +8,7 @@ use crate::types::Context;
 use super::{
 	api::{CommandFlags, CrateType, Mode, PlayResult, PlaygroundRequest},
 	util::{
-		self, GenericHelp, format_play_eval_stderr, hoise_crate_attributes, parse_flags,
+		GenericHelp, flags, format_play_eval_stderr, hoise_crate_attributes, parse_flags,
 		send_reply, stub_message,
 	},
 };
@@ -122,12 +122,16 @@ pub async fn microbench(
 	// final assembled code
 	let code = hoise_crate_attributes(user_code, after_crate_attrs, &after_code);
 
-	let mut flags = CommandFlags::default();
+	let mut flags = CommandFlags {
+		mode: Mode::Release,
+		..Default::default()
+	};
 	let mut flag_parse_errors = String::new();
 	let mut warn = false;
 
 	parse_flags! { args, flag_parse_errors, [
 		("edition", flags.edition),
+		("channel", flags.channel),
 		("warn", warn),
 	] }
 
@@ -182,7 +186,7 @@ pub fn mul() {
     black_box(black_box(42.0) * black_box(99.0));
 }
 ",
-		flags: &[util::EDITION, util::WARN]
+		flags: &[flags::EDITION, flags::CHANNEL, flags::WARN]
 	}
 	.into()
 }

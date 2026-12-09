@@ -170,6 +170,36 @@ impl FromStr for AliasingModel {
 	}
 }
 
+#[derive(Default, Clone, Copy)]
+pub enum ResultHandling {
+	/// Don't consume results at all, making rustc throw an error when the result isn't ()
+	#[default]
+	None,
+	/// Consume using `let _ = { ... };`
+	Discard,
+	/// Print the result with `println!("{}")`
+	Display,
+	/// Print the result with `println!("{:?}")`
+	Debug,
+	/// Print the result with `println!("{:#?}")`
+	Pretty,
+}
+
+impl FromStr for ResultHandling {
+	type Err = Error;
+
+	fn from_str(s: &str) -> Result<Self, Self::Err> {
+		match s {
+			"none" => Ok(ResultHandling::None),
+			"discard" => Ok(ResultHandling::Discard),
+			"display" => Ok(ResultHandling::Display),
+			"debug" => Ok(ResultHandling::Debug),
+			"pretty" => Ok(ResultHandling::Pretty),
+			_ => bail!("Invalid format `{s}`"),
+		}
+	}
+}
+
 #[derive(Debug)]
 pub struct PlayResult {
 	pub success: bool,
