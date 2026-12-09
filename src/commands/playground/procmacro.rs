@@ -6,8 +6,8 @@ use crate::types::Context;
 use super::{
 	api::{Channel, CommandFlags, CrateType, Edition, Mode, PlayResult, PlaygroundRequest},
 	util::{
-		GenericHelp, ResultHandling, format_play_eval_stderr, generic_help, maybe_wrapped,
-		parse_flags, send_reply, stub_message,
+		self, GenericHelp, ResultHandling, format_play_eval_stderr, maybe_wrapped, parse_flags,
+		send_reply, stub_message,
 	},
 };
 
@@ -125,17 +125,13 @@ fn main() -> std::io::Result<()> {
 
 #[must_use]
 pub fn procmacro_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "procmacro",
 		desc: "\
 Compiles a procedural macro by providing two snippets: one for the \
 proc-macro code, and one for the usage code which can refer to the proc-macro crate as \
 `procmacro`. By default, the code is only compiled, _not run_! To run the final code too, pass
 `run=true`.",
-		mode_and_channel: false,
-		warn: true,
-		run: true,
-		aliasing_model: false,
 		example_code: "
 #[proc_macro]
 pub fn foo(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
@@ -144,5 +140,7 @@ pub fn foo(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
 ``\u{200B}` ``\u{200B}`
 procmacro::foo!();
 ",
-	})
+		flags: &[util::EDITION, util::WARN, util::RUN],
+	}
+	.into()
 }

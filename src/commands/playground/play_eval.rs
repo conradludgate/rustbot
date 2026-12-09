@@ -6,8 +6,8 @@ use crate::types::Context;
 use super::{
 	api::{CommandFlags, CrateType, PlayResult, PlaygroundRequest},
 	util::{
-		GenericHelp, ResultHandling, format_play_eval_stderr, generic_help, maybe_wrapped,
-		parse_flags, send_reply, stub_message,
+		self, GenericHelp, ResultHandling, format_play_eval_stderr, maybe_wrapped, parse_flags,
+		send_reply, stub_message,
 	},
 };
 
@@ -90,15 +90,13 @@ pub async fn play(
 
 #[must_use]
 pub fn play_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "play",
 		desc: "Compile and run Rust code",
-		mode_and_channel: true,
-		warn: true,
-		run: false,
-		aliasing_model: false,
 		example_code: "code",
-	})
+		flags: &[util::EDITION, util::MODE, util::CHANNEL, util::WARN],
+	}
+	.into()
 }
 
 /// Compile and run Rust code with warnings
@@ -140,15 +138,13 @@ pub async fn playwarn(
 
 #[must_use]
 pub fn playwarn_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "playwarn",
 		desc: "Compile and run Rust code with warnings. Equivalent to `?play warn=true`",
-		mode_and_channel: true,
-		warn: false,
-		run: false,
-		aliasing_model: false,
 		example_code: "code",
-	})
+		flags: &[util::EDITION, util::MODE, util::CHANNEL],
+	}
+	.into()
 }
 
 /// Evaluate a single Rust expression
@@ -192,13 +188,11 @@ pub async fn eval(
 
 #[must_use]
 pub fn eval_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "eval",
 		desc: "Compile and run Rust code",
-		mode_and_channel: true,
-		warn: true,
-		run: false,
-		aliasing_model: false,
 		example_code: "code",
-	})
+		flags: &[util::EDITION, util::MODE, util::CHANNEL, util::WARN],
+	}
+	.into()
 }

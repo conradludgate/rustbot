@@ -12,8 +12,8 @@ use super::{
 		PlayResult, apply_online_rustfmt,
 	},
 	util::{
-		GenericHelp, ResultHandling, extract_relevant_lines, generic_help, maybe_wrapped,
-		parse_flags, send_reply, strip_fn_main_boilerplate_from_formatted, stub_message,
+		self, GenericHelp, ResultHandling, extract_relevant_lines, maybe_wrapped, parse_flags,
+		send_reply, strip_fn_main_boilerplate_from_formatted, stub_message,
 	},
 };
 
@@ -87,18 +87,16 @@ pub async fn miri(
 
 #[must_use]
 pub fn miri_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "miri",
 		desc: "Execute this program in the Miri interpreter to detect certain cases of undefined \
         behavior (like out-of-bounds memory access)",
-		mode_and_channel: false,
+		example_code: "code",
 		// Playgrounds sends miri warnings/errors and output in the same field so we can't filter
 		// warnings out
-		warn: false,
-		aliasing_model: true,
-		run: false,
-		example_code: "code",
-	})
+		flags: &[util::EDITION, util::ALIASING_MODEL],
+	}
+	.into()
 }
 
 /// Expand macros to their raw desugared form
@@ -188,15 +186,13 @@ pub async fn expand(
 
 #[must_use]
 pub fn expand_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "expand",
 		desc: "Expand macros to their raw desugared form",
-		mode_and_channel: false,
-		warn: false,
-		run: false,
-		aliasing_model: false,
 		example_code: "code",
-	})
+		flags: &[util::EDITION],
+	}
+	.into()
 }
 
 /// Catch common mistakes using the Clippy linter
@@ -278,15 +274,13 @@ pub async fn clippy(
 
 #[must_use]
 pub fn clippy_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "clippy",
 		desc: "Catch common mistakes and improve the code using the Clippy linter",
-		mode_and_channel: false,
-		warn: false,
-		run: false,
-		aliasing_model: false,
 		example_code: "code",
-	})
+		flags: &[util::EDITION],
+	}
+	.into()
 }
 
 /// Format code using rustfmt
@@ -336,13 +330,11 @@ pub async fn fmt(
 
 #[must_use]
 pub fn fmt_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "fmt",
 		desc: "Format code using rustfmt",
-		mode_and_channel: false,
-		warn: false,
-		aliasing_model: false,
-		run: false,
 		example_code: "code",
-	})
+		flags: &[util::EDITION],
+	}
+	.into()
 }

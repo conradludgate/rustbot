@@ -69,56 +69,50 @@ pub fn report_remaining_flags(args: poise::KeyValueArgs, err_dest: &mut String) 
 pub struct GenericHelp<'a> {
 	pub command: &'a str,
 	pub desc: &'a str,
-	pub mode_and_channel: bool,
-	pub warn: bool,
-	pub run: bool,
-	pub aliasing_model: bool,
 	pub example_code: &'a str,
+	/// flags and their possible and default values
+	pub flags: &'a [(&'a str, &'a str)],
 }
 
-pub fn generic_help(spec: GenericHelp<'_>) -> String {
-	let mut reply = format!(
-		"{}. All code is executed on https://play.rust-lang.org.\n",
-		spec.desc
-	);
+impl<'a> Into<String> for GenericHelp<'a> {
+	fn into(self) -> String {
+		let mut reply = format!(
+			"{}. All code is executed on https://play.rust-lang.org.\n",
+			self.desc
+		);
 
-	reply += "```rust\n?";
-	reply += spec.command;
-	if spec.mode_and_channel {
-		reply += " mode={} channel={}";
-	}
-	reply += " edition={}";
-	if spec.aliasing_model {
-		reply += " aliasingModel={}";
-	}
-	if spec.warn {
-		reply += " warn={}";
-	}
-	if spec.run {
-		reply += " run={}";
-	}
-	reply += " ``\u{200B}`";
-	reply += spec.example_code;
-	reply += "``\u{200B}`\n```\n";
+		reply += "```rust\n?";
+		reply += self.command;
+		for (flag, _) in self.flags {
+			write!(reply, " {flag}={{}}").expect("Writing to a String should never fail");
+		}
 
-	reply += "Optional arguments:\n";
-	if spec.mode_and_channel {
-		reply += "- mode: debug, release (default: debug)\n";
-		reply += "- channel: stable, beta, nightly (default: nightly)\n";
-	}
-	if spec.aliasing_model {
-		reply += "- aliasingModel: stacked, tree (default: stacked)\n";
-	}
-	reply += "- edition: 2015, 2018, 2021, 2024 (default: 2024)\n";
-	if spec.warn {
-		reply += "- warn: true, false (default: false)\n";
-	}
-	if spec.run {
-		reply += "- run: true, false (default: false)\n";
-	}
+		reply += " ``\u{200B}`";
+		reply += self.example_code;
+		reply += "``\u{200B}`\n```\n";
 
-	reply
+		reply += "Optional arguments:";
+		for (flag, values) in self.flags {
+			write!(reply, "\n- {flag}: {values}").expect("Writing to a String should never fail");
+		}
+
+		reply
+	}
 }
+
+pub const EDITION_VALUES: &str = "2015, 2018, 2021, 2024 (default: 2024)";
+pub const CHANNEL_VALUES: &str = "stable, beta, nightly (default: nightly)";
+pub const MODE_VALUES: &str = "debug, release (default: debug)";
+pub const WARN_VALUES: &str = "true, false (default: false)";
+pub const ALIASING_MODEL_VALUES: &str = "stacked, tree (default: stacked)";
+pub const RUN_VALUES: &str = "true, false (default: false)";
+
+pub const EDITION: (&str, &str) = ("edition", EDITION_VALUES);
+pub const CHANNEL: (&str, &str) = ("channel", CHANNEL_VALUES);
+pub const MODE: (&str, &str) = ("mode", MODE_VALUES);
+pub const WARN: (&str, &str) = ("warn", WARN_VALUES);
+pub const ALIASING_MODEL: (&str, &str) = ("aliasing_model", ALIASING_MODEL_VALUES);
+pub const RUN: (&str, &str) = ("run", RUN_VALUES);
 
 /// Strip the input according to a list of start tokens and end tokens. Everything after the start
 /// token up to the end token is stripped. Remaining trailing or loading empty lines are removed as
