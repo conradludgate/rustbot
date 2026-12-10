@@ -1,5 +1,7 @@
 use core::fmt::Write as _;
 use std::borrow::Cow;
+use std::fmt::Display;
+use std::str::FromStr;
 use tracing::Instrument as _;
 
 use poise::serenity_prelude as serenity;
@@ -8,7 +10,7 @@ use serenity::ComponentInteraction;
 use crate::Error;
 use crate::types::Context;
 
-use super::api;
+use super::api::{self, ResultHandling};
 
 // Small thing about multiline strings: while hacking on this file I was unsure how to handle
 // trailing newlines in multiline strings:
@@ -21,102 +23,95 @@ use super::api;
 // strings, and `is_empty` will still work.
 // So that's how (hopefully) all semantically-multiline strings in this code work
 
-/// Returns the parsed flags and a String of parse errors. The parse error string will have a
-/// trailing newline (except if empty)
-pub fn parse_flags(mut args: poise::KeyValueArgs) -> (api::CommandFlags, String) {
-	let mut errors = String::new();
+/// Convenience macro for calling `pop_flag` several times, followed by calling `report_remaining_flags`.
+macro_rules! parse_flags {
+	($args:expr, $errors:expr, [
+		$(($name:expr, $dest:expr)),* $(,)?
+	]) => {{
+		let mut __args__ = $args;
+		let __error__ = &mut $errors;
+		$(
+			crate::commands::playground::util::pop_flag(&mut __args__, $name, &mut $dest, __error__);
+		)*
+		crate::commands::playground::util::report_remaining_flags(__args__, __error__);
+	}};
+}
+pub(crate) use parse_flags;
 
-	let mut flags = api::CommandFlags {
-		channel: api::Channel::Nightly,
-		mode: api::Mode::Debug,
-		edition: api::Edition::E2024,
-		warn: false,
-		run: false,
-		aliasing_model: api::AliasingModel::Stacked,
-	};
-
-	macro_rules! pop_flag {
-		($flag_name:literal, $flag_field:expr) => {
-			if let Some(flag) = args.0.remove($flag_name) {
-				match flag.parse() {
-					Ok(x) => $flag_field = x,
-					Err(e) => {
-						writeln!(errors, "{e}").expect("Writing to a String should never fail")
-					}
-				}
-			}
-		};
+/// Attempt to parse a flag. If the flag is missing or malformed, the value at `dest` is untouched;
+/// in the latter case, the error is written to `err_dest` with a trailing newline.
+pub fn pop_flag<T>(
+	args: &mut poise::KeyValueArgs,
+	flag_name: &str,
+	dest: &mut T,
+	err_dest: &mut String,
+) where
+	T: FromStr<Err: Display>,
+{
+	if let Some(flag) = args.0.remove(flag_name) {
+		match flag.parse() {
+			Ok(x) => *dest = x,
+			Err(e) => writeln!(err_dest, "{e}").expect("Writing to a String should never fail"),
+		}
 	}
-
-	pop_flag!("channel", flags.channel);
-	pop_flag!("mode", flags.mode);
-	pop_flag!("edition", flags.edition);
-	pop_flag!("warn", flags.warn);
-	pop_flag!("run", flags.run);
-	pop_flag!("aliasingModel", flags.aliasing_model);
-
-	for (remaining_flag, _) in args.0 {
-		writeln!(errors, "unknown flag `{remaining_flag}`")
-			.expect("Writing to a String should never fail");
-	}
-
-	(flags, errors)
 }
 
-#[allow(clippy::struct_excessive_bools)]
+/// Consumes the remainder of args, writing an "unknown flag" message for each flag.
+pub fn report_remaining_flags(args: poise::KeyValueArgs, err_dest: &mut String) {
+	for (remaining_flag, _) in args.0 {
+		writeln!(err_dest, "unknown flag `{remaining_flag}`")
+			.expect("Writing to a String should never fail");
+	}
+}
+
 #[derive(Clone, Copy)]
 pub struct GenericHelp<'a> {
 	pub command: &'a str,
 	pub desc: &'a str,
-	pub mode_and_channel: bool,
-	pub warn: bool,
-	pub run: bool,
-	pub aliasing_model: bool,
 	pub example_code: &'a str,
+	/// flags and their possible and default values
+	pub flags: &'a [(&'a str, &'a str)],
 }
 
-pub fn generic_help(spec: GenericHelp<'_>) -> String {
-	let mut reply = format!(
-		"{}. All code is executed on https://play.rust-lang.org.\n",
-		spec.desc
+impl From<GenericHelp<'_>> for String {
+	fn from(val: GenericHelp<'_>) -> String {
+		let mut reply = format!(
+			"{}. All code is executed on https://play.rust-lang.org.\n",
+			val.desc
+		);
+
+		reply += "```rust\n?";
+		reply += val.command;
+		for (flag, _) in val.flags {
+			write!(reply, " {flag}={{}}").expect("Writing to a String should never fail");
+		}
+
+		reply += " ``\u{200B}`";
+		reply += val.example_code;
+		reply += "``\u{200B}`\n```\n";
+
+		reply += "Optional arguments:";
+		for (flag, values) in val.flags {
+			write!(reply, "\n- {flag}: {values}").expect("Writing to a String should never fail");
+		}
+
+		reply
+	}
+}
+
+pub mod flags {
+	pub const EDITION: (&str, &str) = ("edition", "2015, 2018, 2021, 2024 (default: 2024)");
+	pub const CHANNEL: (&str, &str) = ("channel", "stable, beta, nightly (default: nightly)");
+	pub const MODE: (&str, &str) = ("mode", "debug, release (default: debug)");
+	pub const WARN: (&str, &str) = ("warn", "true, false (default: false)");
+	pub const ALIASING_MODEL: (&str, &str) = ("aliasing_model", "stacked, tree (default: stacked)");
+	pub const RUN: (&str, &str) = ("run", "true, false (default: false)");
+	pub const WRAP: (&str, &str) = ("wrap", "true, false (default: true)");
+	pub const UNSAFE: (&str, &str) = ("unsafe", "true, false (default: false)");
+	pub const FORMAT: (&str, &str) = (
+		"format",
+		"none, discard, display, debug, pretty (default: none)",
 	);
-
-	reply += "```rust\n?";
-	reply += spec.command;
-	if spec.mode_and_channel {
-		reply += " mode={} channel={}";
-	}
-	reply += " edition={}";
-	if spec.aliasing_model {
-		reply += " aliasingModel={}";
-	}
-	if spec.warn {
-		reply += " warn={}";
-	}
-	if spec.run {
-		reply += " run={}";
-	}
-	reply += " ``\u{200B}`";
-	reply += spec.example_code;
-	reply += "``\u{200B}`\n```\n";
-
-	reply += "Optional arguments:\n";
-	if spec.mode_and_channel {
-		reply += "- mode: debug, release (default: debug)\n";
-		reply += "- channel: stable, beta, nightly (default: nightly)\n";
-	}
-	if spec.aliasing_model {
-		reply += "- aliasingModel: stacked, tree (default: stacked)\n";
-	}
-	reply += "- edition: 2015, 2018, 2021, 2024 (default: 2024)\n";
-	if spec.warn {
-		reply += "- warn: true, false (default: false)\n";
-	}
-	if spec.run {
-		reply += "- run: true, false (default: false)\n";
-	}
-
-	reply
 }
 
 /// Strip the input according to a list of start tokens and end tokens. Everything after the start
@@ -165,18 +160,6 @@ pub fn extract_relevant_lines<'a>(
 	}
 
 	stderr
-}
-
-#[derive(Clone, Copy)]
-pub enum ResultHandling {
-	/// Don't consume results at all, making rustc throw an error when the result isn't ()
-	None,
-	/// Consume using `let _ = { ... };`
-	Discard,
-	/// Print the result with `println!("{:?}")`
-	Print,
-	/// Print the result with `println!("{:#?}")`
-	Pretty,
 }
 
 pub fn split_attributes_from_code(code: &str) -> (&str, &str) {
@@ -240,10 +223,42 @@ pub fn hoise_crate_attributes(code: &str, after_crate_attrs: &str, after_code: &
 	output
 }
 
+pub fn wrap(code: &str, result_handling: ResultHandling, unsf: bool) -> String {
+	let (attrs, rest) = split_attributes_from_code(code);
+
+	let attrs = if attrs.ends_with('\n') {
+		format_args!("{attrs}")
+	} else {
+		format_args!("{attrs}\n")
+	};
+
+	let block = if unsf {
+		format_args!("unsafe {{\n{rest}\n}}")
+	} else {
+		format_args!("{{\n{rest}\n}}")
+	};
+
+	#[rustfmt::skip]
+	let body = match result_handling {
+		ResultHandling::None if unsf =>  format_args!("{{ {block} }}"), // `fn main() { unsafe {\n...\n} }`
+		ResultHandling::None =>          block,                         // `fn main() {\n...\n}`
+		ResultHandling::Discard =>       format_args!("{{ let _ = {block}; }}"),
+		ResultHandling::Display =>       format_args!("{{ println!(\"{{}}\", {block}); }}"),
+		ResultHandling::Debug =>         format_args!("{{ println!(\"{{:?}}\", {block}); }}"),
+		ResultHandling::Pretty =>        format_args!("{{ println!(\"{{:#?}}\", {block}); }}"),
+	};
+
+	format!(
+		"\
+		{attrs}\
+		fn main() {body}"
+	)
+}
+
 /// Utility used by the commands to wrap the given code in a `fn main` if not already wrapped.
 /// To check, whether a wrap was done, check if the return type is `Cow::Borrowed` vs `Cow::Owned`
 /// If a wrap was done, also hoists crate attributes to the top so they keep working
-pub fn maybe_wrapped(code: &str, result_handling: ResultHandling, unsf: bool) -> Cow<'_, str> {
+pub fn maybe_wrap(code: &str, result_handling: ResultHandling, unsf: bool) -> Cow<'_, str> {
 	use syn::{File, Item, ItemFn, parse_str};
 
 	// If there is a `fn main()`, return the input back unchanged
@@ -257,36 +272,19 @@ pub fn maybe_wrapped(code: &str, result_handling: ResultHandling, unsf: bool) ->
 		// I think it better to deliberately let the compiler error for this case
 	}
 
-	if let Ok(file) = parse_str::<File>(code)
-		&& file.items.iter().any(item_is_main)
-	{
-		return Cow::Borrowed(code);
-	}
+	let should_wrap = match parse_str::<File>(code) {
+		Err(_failed_to_parse) if code.contains("fn main()") => false,
+		Err(_failed_with_no_main) => true,
 
-	// Otherwise, hoist attributes and format accordingly
+		Ok(file) if file.items.iter().any(item_is_main) => false,
+		Ok(_file_with_no_main) => false,
+	};
 
-	let (attrs, rest) = split_attributes_from_code(code);
-
-	let block = if unsf {
-		format_args!("unsafe {{\n{rest}\n}}")
+	if should_wrap {
+		Cow::Owned(wrap(code, result_handling, unsf))
 	} else {
-		format_args!("{{\n{rest}\n}}")
-	};
-
-	#[rustfmt::skip]
-	let body = match result_handling {
-		ResultHandling::None if unsf => format_args!("{{ {block} }}"), // `fn main() { unsafe {\n...\n} }`
-		ResultHandling::None =>         block,                         // `fn main() {\n...\n}`
-		ResultHandling::Discard =>      format_args!("{{ let _ = {block}; }}"),
-		ResultHandling::Pretty =>       format_args!("{{ println!(\"{{:#?}}\", {block}); }}"),
-		ResultHandling::Print =>        format_args!("{{ println!(\"{{:?}}\", {block}); }}"),
-	};
-
-	Cow::Owned(format!(
-		"\
-		{attrs}\n\
-		fn main() {body}"
-	))
+		Cow::Borrowed(code)
+	}
 }
 
 /// Send a Discord reply with the formatted contents of a Playground result

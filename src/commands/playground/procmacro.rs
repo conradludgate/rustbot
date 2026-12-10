@@ -1,13 +1,17 @@
+use std::borrow::Cow;
+
 use anyhow::Error;
 use tracing::Instrument as _;
 
 use crate::types::Context;
 
 use super::{
-	api::{Channel, CrateType, Edition, Mode, PlayResult, PlaygroundRequest},
+	api::{
+		Channel, CommandFlags, CrateType, Edition, Mode, PlayResult, PlaygroundRequest,
+		ResultHandling,
+	},
 	util::{
-		GenericHelp, ResultHandling, format_play_eval_stderr, generic_help, maybe_wrapped,
-		parse_flags, send_reply, stub_message,
+		GenericHelp, flags, format_play_eval_stderr, parse_flags, send_reply, stub_message, wrap,
 	},
 };
 
@@ -31,7 +35,7 @@ use super::{
 )]
 pub async fn procmacro(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	macro_code: poise::CodeBlock,
 	usage_code: poise::CodeBlock,
 ) -> Result<(), Error> {
@@ -39,10 +43,29 @@ pub async fn procmacro(
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
 
-	let macro_code = macro_code.code;
-	let usage_code = maybe_wrapped(&usage_code.code, ResultHandling::None, false);
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	let mut warn = false;
+	let mut run = false;
+	let mut should_wrap = true;
+	let mut format = ResultHandling::None;
+	let mut unsf = false;
 
-	let (flags, flag_parse_errors) = parse_flags(flags);
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+		("warn", warn),
+		("run", run),
+		("wrap", should_wrap),
+		("format", format),
+		("unsf", unsf),
+	]}
+
+	let macro_code = macro_code.code;
+	let usage_code = if should_wrap {
+		Cow::Owned(wrap(&usage_code.code, format, unsf))
+	} else {
+		Cow::Borrowed(&usage_code.code)
+	};
 
 	let mut generated_code = format!(
 		stringify!(
@@ -82,7 +105,7 @@ fn main() -> std::io::Result<()> {
         .open("Cargo.toml")?
         .write_all(b"[lib]\nproc-macro = true")?;
     cmd_run("cargo"#;
-	generated_code += if flags.run { " r" } else { " c" };
+	generated_code += if run { " r" } else { " c" };
 	generated_code += r#" -q --bin procmacro");
     Ok(())
 }"#;
@@ -110,27 +133,20 @@ fn main() -> std::io::Result<()> {
 		.await?;
 
 	// funky
-	result.stderr = format_play_eval_stderr(
-		&format_play_eval_stderr(&result.stderr, flags.warn),
-		flags.warn,
-	);
+	result.stderr = format_play_eval_stderr(&format_play_eval_stderr(&result.stderr, warn), warn);
 
 	send_reply(ctx, result, &generated_code, &flags, &flag_parse_errors).await
 }
 
 #[must_use]
 pub fn procmacro_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "procmacro",
 		desc: "\
 Compiles a procedural macro by providing two snippets: one for the \
 proc-macro code, and one for the usage code which can refer to the proc-macro crate as \
 `procmacro`. By default, the code is only compiled, _not run_! To run the final code too, pass
 `run=true`.",
-		mode_and_channel: false,
-		warn: true,
-		run: true,
-		aliasing_model: false,
 		example_code: "
 #[proc_macro]
 pub fn foo(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
@@ -139,5 +155,14 @@ pub fn foo(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
 ``\u{200B}` ``\u{200B}`
 procmacro::foo!();
 ",
-	})
+		flags: &[
+			flags::EDITION,
+			flags::WARN,
+			flags::RUN,
+			flags::WRAP,
+			flags::FORMAT,
+			flags::UNSAFE,
+		],
+	}
+	.into()
 }

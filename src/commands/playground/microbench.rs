@@ -6,9 +6,9 @@ use tracing::Instrument as _;
 use crate::types::Context;
 
 use super::{
-	api::{CrateType, Mode, PlayResult, PlaygroundRequest},
+	api::{CommandFlags, CrateType, Mode, PlayResult, PlaygroundRequest},
 	util::{
-		GenericHelp, format_play_eval_stderr, generic_help, hoise_crate_attributes, parse_flags,
+		GenericHelp, flags, format_play_eval_stderr, hoise_crate_attributes, parse_flags,
 		send_reply, stub_message,
 	},
 };
@@ -80,7 +80,7 @@ fn bench(functions: &[(&str, fn())]) {
 )]
 pub async fn microbench(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
@@ -122,7 +122,19 @@ pub async fn microbench(
 	// final assembled code
 	let code = hoise_crate_attributes(user_code, after_crate_attrs, &after_code);
 
-	let (flags, mut flag_parse_errors) = parse_flags(flags);
+	let mut flags = CommandFlags {
+		mode: Mode::Release,
+		..Default::default()
+	};
+	let mut flag_parse_errors = String::new();
+	let mut warn = false;
+
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+		("channel", flags.channel),
+		("warn", warn),
+	] }
+
 	let mut result: PlayResult = ctx
 		.data()
 		.http
@@ -144,7 +156,7 @@ pub async fn microbench(
 		.json()
 		.await?;
 
-	result.stderr = format_play_eval_stderr(&result.stderr, flags.warn);
+	result.stderr = format_play_eval_stderr(&result.stderr, warn);
 
 	if black_box_hint {
 		flag_parse_errors +=
@@ -155,7 +167,7 @@ pub async fn microbench(
 
 #[must_use]
 pub fn microbench_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "microbench",
 		desc: "\
 Benchmarks small snippets of code by running them repeatedly. Public functions \
@@ -166,10 +178,6 @@ Use the `std::hint::black_box` function, which is already imported, to wrap resu
 computations that shouldn't be optimized out. Also wrap computation inputs in `black_box(...)` \
 that should be opaque to the optimizer: `number * 2` produces optimized integer doubling assembly while \
 `number * black_box(2)` produces a generic integer multiplication instruction",
-		mode_and_channel: false,
-		warn: true,
-		run: false,
-		aliasing_model: false,
 		example_code: "
 pub fn add() {
     black_box(black_box(42.0) + black_box(99.0));
@@ -178,7 +186,9 @@ pub fn mul() {
     black_box(black_box(42.0) * black_box(99.0));
 }
 ",
-	})
+		flags: &[flags::EDITION, flags::CHANNEL, flags::WARN]
+	}
+	.into()
 }
 
 fn extract_pub_fn_names_from_user_code(code: &str) -> Vec<String> {

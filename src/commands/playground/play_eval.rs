@@ -1,49 +1,35 @@
+use std::borrow::Cow;
+
 use anyhow::Error;
 use tracing::Instrument as _;
 
 use crate::types::Context;
 
 use super::{
-	api::{CrateType, PlayResult, PlaygroundRequest},
+	api::{CommandFlags, CrateType, PlayResult, PlaygroundRequest, ResultHandling},
 	util::{
-		GenericHelp, ResultHandling, format_play_eval_stderr, generic_help, maybe_wrapped,
-		parse_flags, send_reply, stub_message,
+		GenericHelp, flags, format_play_eval_stderr, parse_flags, send_reply, stub_message, wrap,
 	},
 };
 
 // play and eval work similarly, so this function abstracts over the two
 async fn play_or_eval(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
-	force_warnings: bool, // If true, force enable warnings regardless of flags
-	code: poise::CodeBlock,
-	result_handling: ResultHandling,
+	flags: CommandFlags,
+	warn: bool,
+	code: &str,
+	errors: &str,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
-
-	let result_handling = match result_handling {
-		ResultHandling::Print if ctx.prefix().contains("OwO") || ctx.prefix().contains("Cat") => {
-			ResultHandling::Pretty
-		}
-		handling => handling,
-	};
-	let unsf = ctx.prefix().contains("Sweat");
-
-	let code = maybe_wrapped(&code.code, result_handling, unsf);
-	let (mut flags, flag_parse_errors) = parse_flags(flags);
-
-	if force_warnings {
-		flags.warn = true;
-	}
 
 	let mut result: PlayResult = ctx
 		.data()
 		.http
 		.post(ctx.data().external_apis.playground_url("execute"))
 		.json(&PlaygroundRequest {
-			code: &code,
+			code,
 			channel: flags.channel,
 			crate_type: CrateType::Binary,
 			edition: flags.edition,
@@ -59,9 +45,9 @@ async fn play_or_eval(
 		.json()
 		.await?;
 
-	result.stderr = format_play_eval_stderr(&result.stderr, flags.warn);
+	result.stderr = format_play_eval_stderr(&result.stderr, warn);
 
-	send_reply(ctx, result, &code, &flags, &flag_parse_errors).await
+	send_reply(ctx, result, code, &flags, errors).await
 }
 
 /// Compile and run Rust code in a playground
@@ -84,23 +70,52 @@ async fn play_or_eval(
 )]
 pub async fn play(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
-	play_or_eval(ctx, flags, false, code, ResultHandling::None).await
+	let mut flags = CommandFlags::default();
+	let mut errors = String::new();
+	let mut warn = false;
+	let mut should_wrap = true;
+	let mut format = ResultHandling::None;
+	let mut unsf = false;
+
+	parse_flags! { args, errors, [
+		("mode", flags.mode),
+		("channel", flags.channel),
+		("edition", flags.edition),
+		("warn", warn),
+		("wrap", should_wrap),
+		("format", format),
+		("unsafe", unsf),
+	] };
+
+	let code = if should_wrap {
+		Cow::Owned(wrap(&code.code, format, unsf))
+	} else {
+		Cow::Borrowed(&code.code)
+	};
+
+	play_or_eval(ctx, flags, warn, &code, &errors).await
 }
 
 #[must_use]
 pub fn play_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "play",
 		desc: "Compile and run Rust code",
-		mode_and_channel: true,
-		warn: true,
-		run: false,
-		aliasing_model: false,
 		example_code: "code",
-	})
+		flags: &[
+			flags::EDITION,
+			flags::MODE,
+			flags::CHANNEL,
+			flags::WARN,
+			flags::WRAP,
+			flags::FORMAT,
+			flags::UNSAFE,
+		],
+	}
+	.into()
 }
 
 /// Compile and run Rust code with warnings
@@ -123,23 +138,49 @@ category = "Playground"
 )]
 pub async fn playwarn(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
-	play_or_eval(ctx, flags, true, code, ResultHandling::None).await
+	let mut flags = CommandFlags::default();
+	let mut errors = String::new();
+	let mut should_wrap = true;
+	let mut unsf = false;
+	let mut format = ResultHandling::None;
+
+	parse_flags! { args, errors, [
+		("mode", flags.mode),
+		("channel", flags.channel),
+		("edition", flags.edition),
+		("wrap", should_wrap),
+		("format", format),
+		("unsafe", unsf),
+	] };
+
+	let code = if should_wrap {
+		Cow::Owned(wrap(&code.code, format, unsf))
+	} else {
+		Cow::Borrowed(&code.code)
+	};
+
+	play_or_eval(ctx, flags, true, &code, &errors).await
 }
 
 #[must_use]
 pub fn playwarn_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "playwarn",
 		desc: "Compile and run Rust code with warnings. Equivalent to `?play warn=true`",
-		mode_and_channel: true,
-		warn: false,
-		run: false,
-		aliasing_model: false,
 		example_code: "code",
-	})
+		flags: &[
+			flags::EDITION,
+			flags::MODE,
+			flags::CHANNEL,
+			flags::WRAP,
+			flags::FORMAT,
+			flags::UNSAFE,
+		],
+	}
+	.into()
 }
 
 /// Evaluate a single Rust expression
@@ -162,21 +203,48 @@ pub fn playwarn_help() -> String {
 )]
 pub async fn eval(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
-	play_or_eval(ctx, flags, false, code, ResultHandling::Print).await
+	let mut flags = CommandFlags::default();
+	let mut errors = String::new();
+	let mut warn = false;
+	let mut unsf = false;
+
+	parse_flags! { args, errors, [
+		("mode", flags.mode),
+		("channel", flags.channel),
+		("edition", flags.edition),
+		("warn", warn),
+		("unsafe", unsf),
+	] };
+
+	let format = if ctx.prefix().contains("Cat") {
+		ResultHandling::Pretty
+	} else if ctx.prefix().contains("OwO") {
+		ResultHandling::Display
+	} else {
+		ResultHandling::Debug // boooo
+	};
+
+	let code = wrap(&code.code, format, unsf);
+
+	play_or_eval(ctx, flags, warn, &code, &errors).await
 }
 
 #[must_use]
 pub fn eval_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "eval",
-		desc: "Compile and run Rust code",
-		mode_and_channel: true,
-		warn: true,
-		run: false,
-		aliasing_model: false,
+		desc: "Compile and run Rust code. Equivalent to `?play format=debug`",
 		example_code: "code",
-	})
+		flags: &[
+			flags::EDITION,
+			flags::MODE,
+			flags::CHANNEL,
+			flags::WARN,
+			flags::UNSAFE,
+		],
+	}
+	.into()
 }
