@@ -73,25 +73,25 @@ pub struct GenericHelp<'a> {
 	pub flags: &'a [(&'a str, &'a str)],
 }
 
-impl<'a> Into<String> for GenericHelp<'a> {
-	fn into(self) -> String {
+impl From<GenericHelp<'_>> for String {
+	fn from(val: GenericHelp<'_>) -> String {
 		let mut reply = format!(
 			"{}. All code is executed on https://play.rust-lang.org.\n",
-			self.desc
+			val.desc
 		);
 
 		reply += "```rust\n?";
-		reply += self.command;
-		for (flag, _) in self.flags {
+		reply += val.command;
+		for (flag, _) in val.flags {
 			write!(reply, " {flag}={{}}").expect("Writing to a String should never fail");
 		}
 
 		reply += " ``\u{200B}`";
-		reply += self.example_code;
+		reply += val.example_code;
 		reply += "``\u{200B}`\n```\n";
 
 		reply += "Optional arguments:";
-		for (flag, values) in self.flags {
+		for (flag, values) in val.flags {
 			write!(reply, "\n- {flag}: {values}").expect("Writing to a String should never fail");
 		}
 

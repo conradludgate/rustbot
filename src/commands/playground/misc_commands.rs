@@ -90,7 +90,7 @@ pub async fn miri(
 	)
 	.to_owned();
 
-	send_reply(ctx, result, &code, &flags, &flag_parse_errors).await
+	send_reply(ctx, result, code, &flags, &flag_parse_errors).await
 }
 
 #[must_use]

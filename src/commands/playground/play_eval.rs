@@ -29,7 +29,7 @@ async fn play_or_eval(
 		.http
 		.post(ctx.data().external_apis.playground_url("execute"))
 		.json(&PlaygroundRequest {
-			code: &code,
+			code,
 			channel: flags.channel,
 			crate_type: CrateType::Binary,
 			edition: flags.edition,
@@ -47,7 +47,7 @@ async fn play_or_eval(
 
 	result.stderr = format_play_eval_stderr(&result.stderr, warn);
 
-	send_reply(ctx, result, &code, &flags, &errors).await
+	send_reply(ctx, result, code, &flags, errors).await
 }
 
 /// Compile and run Rust code in a playground
