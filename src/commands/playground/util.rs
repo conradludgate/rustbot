@@ -31,9 +31,9 @@ macro_rules! parse_flags {
 		let mut __args__ = $args;
 		let __error__ = &mut $errors;
 		$(
-			crate::commands::playground::util::pop_flag(&mut __args__, $name, &mut $dest, __error__);
+			$crate::commands::playground::util::pop_flag(&mut __args__, $name, &mut $dest, __error__);
 		)*
-		crate::commands::playground::util::report_remaining_flags(__args__, __error__);
+		$crate::commands::playground::util::report_remaining_flags(__args__, __error__);
 	}};
 }
 pub(crate) use parse_flags;
@@ -168,13 +168,13 @@ pub fn split_attributes_from_code(code: &str) -> (&str, &str) {
 	let mut lines = code.lines().peekable();
 
 	let mut attrs_end_point = 0;
-	let mut code_start_point = 0;
+	let mut code_start_point = code.len();
 
 	while let Some(line) = lines.peek() {
 		let trimmed = line.trim();
 		if trimmed.starts_with("#![") && trimmed.ends_with(']') {
 			attrs_end_point = code.substr_range(line).expect(LINE_SUBSTR_ERROR).end;
-		} else if line.is_empty() {
+		} else if trimmed.is_empty() {
 			// do nothing, maybe more crate attributes are coming
 		} else {
 			code_start_point = code.substr_range(line).expect(LINE_SUBSTR_ERROR).start;
@@ -184,49 +184,15 @@ pub fn split_attributes_from_code(code: &str) -> (&str, &str) {
 		lines.next(); // advance iterator
 	}
 
-	let attrs = code.split_at(attrs_end_point).0;
-	let rest = code.split_at(code_start_point).1;
+	let attrs = &code[..attrs_end_point];
+	let rest = &code[code_start_point..];
 	(attrs, rest)
-}
-
-pub fn hoise_crate_attributes(code: &str, after_crate_attrs: &str, after_code: &str) -> String {
-	let mut lines = code.lines().peekable();
-
-	let mut output = String::new();
-
-	// First go through the input lines and extract the crate attributes at the start. Those will
-	// be put right at the beginning of the generated code, else they won't work (crate attributes
-	// need to be at the top of the file)
-	while let Some(line) = lines.peek() {
-		let line = line.trim();
-		if line.starts_with("#![") {
-			output.push_str(line);
-			output.push('\n');
-		} else if line.is_empty() {
-			// do nothing, maybe more crate attributes are coming
-		} else {
-			break;
-		}
-		lines.next(); // Advance the iterator
-	}
-
-	output.push_str(after_crate_attrs);
-
-	// Write the rest of the lines that don't contain crate attributes
-	for line in lines {
-		output.push_str(line);
-		output.push('\n');
-	}
-
-	output.push_str(after_code);
-
-	output
 }
 
 pub fn wrap(code: &str, result_handling: ResultHandling, unsf: bool) -> String {
 	let (attrs, rest) = split_attributes_from_code(code);
 
-	let attrs = if attrs.ends_with('\n') {
+	let attrs = if attrs.ends_with('\n') || attrs.is_empty() {
 		format_args!("{attrs}")
 	} else {
 		format_args!("{attrs}\n")

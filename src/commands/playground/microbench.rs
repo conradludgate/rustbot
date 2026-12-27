@@ -1,5 +1,4 @@
 use anyhow::Error;
-use core::fmt::Write as _;
 use syn::{Item, ItemFn, Visibility, parse_file};
 use tracing::Instrument as _;
 
@@ -7,10 +6,7 @@ use crate::types::Context;
 
 use super::{
 	api::{CommandFlags, CrateType, Mode, PlayResult, PlaygroundRequest},
-	util::{
-		GenericHelp, flags, format_play_eval_stderr, hoise_crate_attributes, parse_flags,
-		send_reply, stub_message,
-	},
+	util::{GenericHelp, flags, format_play_eval_stderr, parse_flags, send_reply, stub_message},
 };
 
 const BENCH_FUNCTION: &str = r#"
@@ -88,10 +84,6 @@ pub async fn microbench(
 		.await?;
 
 	let user_code = &code.code;
-	let black_box_hint = !user_code.contains("black_box");
-
-	// insert convenience import for users
-	let after_crate_attrs = "#[allow(unused_imports)] use std::hint::black_box;\n";
 
 	let pub_fn_names: Vec<String> = extract_pub_fn_names_from_user_code(user_code);
 	match pub_fn_names.len() {
@@ -110,17 +102,25 @@ pub async fn microbench(
 		_ => {}
 	}
 
-	// insert this after user code
-	let mut after_code = BENCH_FUNCTION.to_owned();
-	after_code += "fn main() {\nbench(&[";
-	for function_name in pub_fn_names {
-		writeln!(after_code, "(\"{function_name}\", {function_name}),")
-			.expect("Writing to a String should never fail");
-	}
-	after_code += "]);\n}\n";
+	let pub_fn_names = std::fmt::from_fn(|f| {
+		writeln!(f, "[")?;
+		for func in &pub_fn_names {
+			writeln!(f, "(\"{func}\", {func}),")?;
+		}
+		write!(f, "[")
+	});
 
-	// final assembled code
-	let code = hoise_crate_attributes(user_code, after_crate_attrs, &after_code);
+	const BLACK_BOX_IMPORT: &str = "#[allow(unused_imports)] use ::std::hint::black_box;";
+	// insert this after user code
+	let code = format!(
+		"\
+		{BLACK_BOX_IMPORT}\n\
+		{user_code}\n\
+		{BENCH_FUNCTION}\n\
+		fn main() {{\n\
+			bench(&{pub_fn_names});\n\
+		}}"
+	);
 
 	let mut flags = CommandFlags {
 		mode: Mode::Release,
@@ -158,7 +158,7 @@ pub async fn microbench(
 
 	result.stderr = format_play_eval_stderr(&result.stderr, warn);
 
-	if black_box_hint {
+	if !user_code.contains("black_box") {
 		flag_parse_errors +=
 			"Hint: use the black_box function to prevent computations from being optimized out\n";
 	}
