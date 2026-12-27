@@ -8,12 +8,12 @@ use crate::types::Context;
 
 use super::{
 	api::{
-		ClippyRequest, CrateType, MacroExpansionRequest, MiriRequest, PlayResult,
-		apply_online_rustfmt,
+		AliasingModel, ClippyRequest, CommandFlags, CrateType, MacroExpansionRequest, MiriRequest,
+		PlayResult, ResultHandling, apply_online_rustfmt,
 	},
 	util::{
-		GenericHelp, ResultHandling, extract_relevant_lines, generic_help, maybe_wrapped,
-		parse_flags, send_reply, strip_fn_main_boilerplate_from_formatted, stub_message,
+		GenericHelp, extract_relevant_lines, flags, maybe_wrap, parse_flags, send_reply,
+		strip_fn_main_boilerplate_from_formatted, stub_message, wrap,
 	},
 };
 
@@ -37,18 +37,33 @@ use super::{
 )]
 pub async fn miri(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
-	let code = &maybe_wrapped(
-		&code.code,
-		ResultHandling::Discard,
-		ctx.prefix().contains("Sweat"),
-	);
-	let (flags, flag_parse_errors) = parse_flags(flags);
+
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	let mut aliasing_model = AliasingModel::default();
+	let mut format = ResultHandling::None;
+	let mut should_wrap = true;
+	let mut unsf = false;
+
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+		("aliasingModel", aliasing_model),
+		("wrap", should_wrap),
+		("format", format),
+		("unsf", unsf),
+	] }
+
+	let code = &if should_wrap {
+		Cow::Owned(wrap(&code.code, format, unsf))
+	} else {
+		Cow::Borrowed(&code.code)
+	};
 
 	let mut result: PlayResult = ctx
 		.data()
@@ -57,7 +72,7 @@ pub async fn miri(
 		.json(&MiriRequest {
 			code,
 			edition: flags.edition,
-			aliasing_model: flags.aliasing_model,
+			aliasing_model,
 		})
 		.with_extension(crate::telemetry::ExternalOperation::new(
 			"rust-playground.miri",
@@ -80,18 +95,22 @@ pub async fn miri(
 
 #[must_use]
 pub fn miri_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "miri",
 		desc: "Execute this program in the Miri interpreter to detect certain cases of undefined \
         behavior (like out-of-bounds memory access)",
-		mode_and_channel: false,
+		example_code: "code",
 		// Playgrounds sends miri warnings/errors and output in the same field so we can't filter
 		// warnings out
-		warn: false,
-		aliasing_model: true,
-		run: false,
-		example_code: "code",
-	})
+		flags: &[
+			flags::EDITION,
+			flags::ALIASING_MODEL,
+			flags::WRAP,
+			flags::FORMAT,
+			flags::UNSAFE,
+		],
+	}
+	.into()
 }
 
 /// Expand macros to their raw desugared form
@@ -114,16 +133,21 @@ pub fn miri_help() -> String {
 )]
 pub async fn expand(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
 
-	let code = maybe_wrapped(&code.code, ResultHandling::None, false);
+	let code = maybe_wrap(&code.code, ResultHandling::None, false);
 	let was_fn_main_wrapped = matches!(code, Cow::Owned(_));
-	let (flags, flag_parse_errors) = parse_flags(flags);
+
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+	] }
 
 	let mut result: PlayResult = ctx
 		.data()
@@ -176,15 +200,13 @@ pub async fn expand(
 
 #[must_use]
 pub fn expand_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "expand",
 		desc: "Expand macros to their raw desugared form",
-		mode_and_channel: false,
-		warn: false,
-		run: false,
-		aliasing_model: false,
 		example_code: "code",
-	})
+		flags: &[flags::EDITION],
+	}
+	.into()
 }
 
 /// Catch common mistakes using the Clippy linter
@@ -207,7 +229,7 @@ pub fn expand_help() -> String {
 )]
 pub async fn clippy(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
@@ -218,13 +240,18 @@ pub async fn clippy(
 		// dead_code: https://github.com/kangalioo/rustbot/issues/44
 		// let_unit_value: silence warning about `let _ = { ... }` wrapper that swallows return val
 		"#![allow(dead_code, clippy::let_unit_value)]\n{}",
-		maybe_wrapped(
+		maybe_wrap(
 			&code.code,
 			ResultHandling::Discard,
 			ctx.prefix().contains("Sweat"),
 		)
 	);
-	let (flags, flag_parse_errors) = parse_flags(flags);
+
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+	]}
 
 	let mut result: PlayResult = ctx
 		.data()
@@ -261,15 +288,13 @@ pub async fn clippy(
 
 #[must_use]
 pub fn clippy_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "clippy",
 		desc: "Catch common mistakes and improve the code using the Clippy linter",
-		mode_and_channel: false,
-		warn: false,
-		run: false,
-		aliasing_model: false,
 		example_code: "code",
-	})
+		flags: &[flags::EDITION],
+	}
+	.into()
 }
 
 /// Format code using rustfmt
@@ -292,16 +317,21 @@ pub fn clippy_help() -> String {
 )]
 pub async fn fmt(
 	ctx: Context<'_>,
-	flags: poise::KeyValueArgs,
+	args: poise::KeyValueArgs,
 	code: poise::CodeBlock,
 ) -> Result<(), Error> {
 	ctx.say(stub_message(ctx))
 		.instrument(crate::helpers::discord_operation_span("reply.send"))
 		.await?;
 
-	let code = &maybe_wrapped(&code.code, ResultHandling::None, false);
+	let code = &maybe_wrap(&code.code, ResultHandling::None, false);
 	let was_fn_main_wrapped = matches!(code, Cow::Owned(_));
-	let (flags, flag_parse_errors) = parse_flags(flags);
+
+	let mut flags = CommandFlags::default();
+	let mut flag_parse_errors = String::new();
+	parse_flags! { args, flag_parse_errors, [
+		("edition", flags.edition),
+	]}
 
 	let mut result = apply_online_rustfmt(ctx, code, flags.edition).await?;
 
@@ -314,13 +344,11 @@ pub async fn fmt(
 
 #[must_use]
 pub fn fmt_help() -> String {
-	generic_help(GenericHelp {
+	GenericHelp {
 		command: "fmt",
 		desc: "Format code using rustfmt",
-		mode_and_channel: false,
-		warn: false,
-		aliasing_model: false,
-		run: false,
 		example_code: "code",
-	})
+		flags: &[flags::EDITION],
+	}
+	.into()
 }
