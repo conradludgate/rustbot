@@ -270,17 +270,16 @@ pub fn maybe_wrapped(code: &str, result_handling: ResultHandling, unsf: bool) ->
 		false
 	}
 
-	let has_main = match parse_str::<File>(code) {
-		Ok(file) => file.items.iter().any(item_is_main),
-		Err(_) => {
-			// Both standalone statements and broken function bodies can fail file parsing.
-			// Only inspect top-level tokens so nested functions and literals don't count.
-			let Ok(tokens) = code.parse::<TokenStream>() else {
-				// Leave unmatched delimiters and other lexical errors intact for rustc.
-				return Cow::Borrowed(code);
-			};
-			has_main_tokens(tokens)
-		}
+	let has_main = if let Ok(file) = parse_str::<File>(code) {
+		file.items.iter().any(item_is_main)
+	} else {
+		// Both standalone statements and broken function bodies can fail file parsing.
+		// Only inspect top-level tokens so nested functions and literals don't count.
+		let Ok(tokens) = code.parse::<TokenStream>() else {
+			// Leave unmatched delimiters and other lexical errors intact for rustc.
+			return Cow::Borrowed(code);
+		};
+		has_main_tokens(tokens)
 	};
 
 	if has_main {
