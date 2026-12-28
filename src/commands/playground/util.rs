@@ -244,6 +244,7 @@ pub fn hoise_crate_attributes(code: &str, after_crate_attrs: &str, after_code: &
 /// To check, whether a wrap was done, check if the return type is `Cow::Borrowed` vs `Cow::Owned`
 /// If a wrap was done, also hoists crate attributes to the top so they keep working
 pub fn maybe_wrapped(code: &str, result_handling: ResultHandling, unsf: bool) -> Cow<'_, str> {
+	use proc_macro2::{TokenStream, TokenTree};
 	use syn::{File, Item, ItemFn, parse_str};
 
 	// If there is a `fn main()`, return the input back unchanged
@@ -257,13 +258,32 @@ pub fn maybe_wrapped(code: &str, result_handling: ResultHandling, unsf: bool) ->
 		// I think it better to deliberately let the compiler error for this case
 	}
 
-    let should_main_wrap = match parse_str::<File>(code) {
-		Err(_failed_to_parse) => false,
-		Ok(file_with_fn_main) if file_with_fn_main.items.iter().any(item_is_main) => false,
-		Ok(_file_with_no_main) => true,
+	fn has_main_tokens(tokens: TokenStream) -> bool {
+		let mut tokens = tokens.into_iter().peekable();
+		while let Some(token) = tokens.next() {
+			if matches!(token, TokenTree::Ident(id) if id == "fn")
+				&& matches!(tokens.peek(), Some(TokenTree::Ident(id)) if id == "main")
+			{
+				return true;
+			}
+		}
+		false
+	}
+
+	let has_main = match parse_str::<File>(code) {
+		Ok(file) => file.items.iter().any(item_is_main),
+		Err(_) => {
+			// Both standalone statements and broken function bodies can fail file parsing.
+			// Only inspect top-level tokens so nested functions and literals don't count.
+			let Ok(tokens) = code.parse::<TokenStream>() else {
+				// Leave unmatched delimiters and other lexical errors intact for rustc.
+				return Cow::Borrowed(code);
+			};
+			has_main_tokens(tokens)
+		}
 	};
 
-    if !should_main_wrap {
+	if has_main {
 		return Cow::Borrowed(code);
 	}
 
