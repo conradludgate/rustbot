@@ -462,3 +462,72 @@ pub fn stub_message(ctx: Context<'_>) -> String {
 	stub_message.truncate(2000);
 	stub_message
 }
+
+#[cfg(test)]
+mod tests {
+	use super::{ResultHandling, maybe_wrapped};
+
+	#[test]
+	fn preserves_existing_main() {
+		assert_eq!(
+			maybe_wrapped("fn main() {", ResultHandling::None, false),
+			"fn main() {"
+		);
+		assert_eq!(
+			maybe_wrapped("fn main() {}", ResultHandling::None, false),
+			"fn main() {}"
+		);
+		assert_eq!(
+			maybe_wrapped("fn main(x: u32) {}", ResultHandling::None, false),
+			"fn main(x: u32) {}"
+		);
+		assert_eq!(
+			maybe_wrapped("fn main() { let a : = 7; }", ResultHandling::None, false),
+			"fn main() { let a : = 7; }"
+		);
+	}
+
+	#[test]
+	fn wraps_snippets_without_main() {
+		assert_eq!(
+			maybe_wrapped("let a = 7;", ResultHandling::None, false),
+			"\nfn main() {\nlet a = 7;\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("let a : = 7;", ResultHandling::None, false),
+			"\nfn main() {\nlet a : = 7;\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("1 + 2", ResultHandling::None, false),
+			"\nfn main() {\n1 + 2\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("fn foo() {}", ResultHandling::None, false),
+			"\nfn main() {\nfn foo() {}\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("mod foo { fn main() {} }", ResultHandling::None, false),
+			"\nfn main() {\nmod foo { fn main() {} }\n}"
+		);
+	}
+
+	#[test]
+	fn ignores_unrelated_occurrences_of_main() {
+		assert_eq!(
+			maybe_wrapped("{ fn main() {} }", ResultHandling::None, false),
+			"\nfn main() {\n{ fn main() {} }\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("let domain = 7;", ResultHandling::None, false),
+			"\nfn main() {\nlet domain = 7;\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("let s = \"fn main() {}\";", ResultHandling::None, false),
+			"\nfn main() {\nlet s = \"fn main() {}\";\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("// fn main()\nlet a = 7;", ResultHandling::None, false),
+			"\nfn main() {\n// fn main()\nlet a = 7;\n}"
+		);
+	}
+}
