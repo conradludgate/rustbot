@@ -244,6 +244,7 @@ pub fn hoise_crate_attributes(code: &str, after_crate_attrs: &str, after_code: &
 /// To check, whether a wrap was done, check if the return type is `Cow::Borrowed` vs `Cow::Owned`
 /// If a wrap was done, also hoists crate attributes to the top so they keep working
 pub fn maybe_wrapped(code: &str, result_handling: ResultHandling, unsf: bool) -> Cow<'_, str> {
+	use proc_macro2::{TokenStream, TokenTree};
 	use syn::{File, Item, ItemFn, parse_str};
 
 	// If there is a `fn main()`, return the input back unchanged
@@ -257,9 +258,31 @@ pub fn maybe_wrapped(code: &str, result_handling: ResultHandling, unsf: bool) ->
 		// I think it better to deliberately let the compiler error for this case
 	}
 
-	if let Ok(file) = parse_str::<File>(code)
-		&& file.items.iter().any(item_is_main)
-	{
+	fn has_main_tokens(tokens: TokenStream) -> bool {
+		let mut tokens = tokens.into_iter().peekable();
+		while let Some(token) = tokens.next() {
+			if matches!(token, TokenTree::Ident(id) if id == "fn")
+				&& matches!(tokens.peek(), Some(TokenTree::Ident(id)) if id == "main")
+			{
+				return true;
+			}
+		}
+		false
+	}
+
+	let has_main = if let Ok(file) = parse_str::<File>(code) {
+		file.items.iter().any(item_is_main)
+	} else {
+		// Both standalone statements and broken function bodies can fail file parsing.
+		// Only inspect top-level tokens so nested functions and literals don't count.
+		let Ok(tokens) = code.parse::<TokenStream>() else {
+			// Leave unmatched delimiters and other lexical errors intact for rustc.
+			return Cow::Borrowed(code);
+		};
+		has_main_tokens(tokens)
+	};
+
+	if has_main {
 		return Cow::Borrowed(code);
 	}
 
@@ -457,4 +480,73 @@ pub fn stub_message(ctx: Context<'_>) -> String {
 
 	stub_message.truncate(2000);
 	stub_message
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{ResultHandling, maybe_wrapped};
+
+	#[test]
+	fn preserves_existing_main() {
+		assert_eq!(
+			maybe_wrapped("fn main() {", ResultHandling::None, false),
+			"fn main() {"
+		);
+		assert_eq!(
+			maybe_wrapped("fn main() {}", ResultHandling::None, false),
+			"fn main() {}"
+		);
+		assert_eq!(
+			maybe_wrapped("fn main(x: u32) {}", ResultHandling::None, false),
+			"fn main(x: u32) {}"
+		);
+		assert_eq!(
+			maybe_wrapped("fn main() { let a : = 7; }", ResultHandling::None, false),
+			"fn main() { let a : = 7; }"
+		);
+	}
+
+	#[test]
+	fn wraps_snippets_without_main() {
+		assert_eq!(
+			maybe_wrapped("let a = 7;", ResultHandling::None, false),
+			"\nfn main() {\nlet a = 7;\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("let a : = 7;", ResultHandling::None, false),
+			"\nfn main() {\nlet a : = 7;\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("1 + 2", ResultHandling::None, false),
+			"\nfn main() {\n1 + 2\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("fn foo() {}", ResultHandling::None, false),
+			"\nfn main() {\nfn foo() {}\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("mod foo { fn main() {} }", ResultHandling::None, false),
+			"\nfn main() {\nmod foo { fn main() {} }\n}"
+		);
+	}
+
+	#[test]
+	fn ignores_unrelated_occurrences_of_main() {
+		assert_eq!(
+			maybe_wrapped("{ fn main() {} }", ResultHandling::None, false),
+			"\nfn main() {\n{ fn main() {} }\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("let domain = 7;", ResultHandling::None, false),
+			"\nfn main() {\nlet domain = 7;\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("let s = \"fn main() {}\";", ResultHandling::None, false),
+			"\nfn main() {\nlet s = \"fn main() {}\";\n}"
+		);
+		assert_eq!(
+			maybe_wrapped("// fn main()\nlet a = 7;", ResultHandling::None, false),
+			"\nfn main() {\n// fn main()\nlet a = 7;\n}"
+		);
+	}
 }
