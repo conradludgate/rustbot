@@ -15,7 +15,7 @@ ENV FERRISBOT_GIT_TAG=${FERRISBOT_GIT_TAG}
 ENV FERRISBOT_GIT_SHA=${FERRISBOT_GIT_SHA}
 RUN SQLX_OFFLINE=true cargo build --release --bin main --locked
 
-FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 ARG APP=/usr/src/app
 WORKDIR ${APP}
 
